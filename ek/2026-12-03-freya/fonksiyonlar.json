@@ -1,0 +1,125 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "verify_identity",
+      "handler": "HANDLER_DEGERINI_FREYA_PANELINDEN_AL",
+      "description": "Müşterinin söylediği doğum tarihini bankaya kontrol ettirir. matched: devam et. retry: bir kez daha sor. stop: doğrulamayı bırak, bilgi verme, kibarca kapat.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "spoken_date": {
+            "type": "string",
+            "description": "Müşterinin söylediği tarih, duyduğun gibi. Tahmin etme, tamamlama."
+          }
+        },
+        "required": [
+          "spoken_date"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_delivery_options",
+      "handler": "HANDLER_DEGERINI_FREYA_PANELINDEN_AL",
+      "description": "Doğrulamadan sonra teslimat durumunu, kayıtlı adres türünü ve ŞU AN boş olan teslimat aralıklarını getirir. Yalnızca dönen aralıkları söyle.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "prepare_delivery",
+      "handler": "HANDLER_DEGERINI_FREYA_PANELINDEN_AL",
+      "description": "Müşterinin seçtiği aralık için teklif hazırlar; yer ayırmaz. Dönen özeti müşteriye oku, açık bir \"evet\" iste ve cevabını bekle.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "string",
+            "description": "get_delivery_options'ın döndürdüğü slot_id."
+          }
+        },
+        "required": [
+          "slot_id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "confirm_delivery",
+      "handler": "HANDLER_DEGERINI_FREYA_PANELINDEN_AL",
+      "description": "Müşteri okunan teklife SONRAKİ sözünde açıkça evet dedikten sonra rezervasyonu yapar. Yalnızca status \"booked\" ise planlandı de. \"unknown\" ise booking_status çağır.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "description": "Son prepare_delivery sonucundaki proposal_id."
+          }
+        },
+        "required": [
+          "proposal_id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "booking_status",
+      "handler": "HANDLER_DEGERINI_FREYA_PANELINDEN_AL",
+      "description": "confirm_delivery sonucu belirsiz kaldığında rezervasyonun gerçekten oluşup oluşmadığını sorgular.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "record_outcome",
+      "handler": "HANDLER_DEGERINI_FREYA_PANELINDEN_AL",
+      "description": "Görüşme sonucunu kaydeder. Söz vermeden ÖNCE çağır; yalnızca \"recorded\" dönerse kaydedildiğini söyle.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "wrong_person",
+              "verification_declined",
+              "callback_requested",
+              "declined_delivery",
+              "address_review",
+              "no_capacity",
+              "slot_mismatch",
+              "delivery_discrepancy"
+            ]
+          },
+          "callback_at": {
+            "type": "string",
+            "description": "Yalnızca callback_requested için, yerel saat, YYYY-MM-DDTHH:MM."
+          },
+          "permission": {
+            "type": "boolean",
+            "description": "no_capacity ve slot_mismatch için: yeni yer açılırsa aranmayı kabul etti mi. Sormadan doldurma."
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  }
+]

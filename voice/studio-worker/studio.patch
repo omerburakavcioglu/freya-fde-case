@@ -1,0 +1,154 @@
+diff --git a/services/agent/src/volina_agent/call.py b/services/agent/src/volina_agent/call.py
+index 95960bd..cd8c0f3 100644
+--- a/services/agent/src/volina_agent/call.py
++++ b/services/agent/src/volina_agent/call.py
+@@ -32,6 +32,7 @@ from livekit.agents import (
+ from livekit.agents.voice import room_io
+ from livekit.agents.voice.events import CloseReason
+ 
++from .case_tools import WITHHELD, case_enabled, case_tools, live_text
+ from .config import CallBootstrap
+ from .prompt import UndefinedVariableError, render, resolve_variables
+ from .providers import ENV_KEYS, Pipeline, ProviderSetupError, build_pipeline
+@@ -147,6 +148,7 @@ class CallRuntime:
+         self._studio = studio
+         self._boot = boot
+         self._config = boot.config
++        self._case = case_enabled(boot.variables)
+         self._session: AgentSession | None = None
+         self._done = asyncio.Event()
+         self._finishing = False
+@@ -230,6 +232,8 @@ class CallRuntime:
+         # Tools come only from this call's snapshot: a later edit or publish cannot change them.
+         tools = [self._end_call_tool(goodbye)] if config.behavior.endCall.assistantCanEnd else []
+         tools += self._calendar_tools()
++        if self._case:
++            tools += case_tools(self._boot.callId)
+         agent = Agent(instructions=instructions, tools=tools)
+ 
+         self._ctx.room.on("participant_disconnected", self._on_participant_disconnected)
+@@ -400,7 +404,7 @@ class CallRuntime:
+ 
+         @session.on("user_input_transcribed")
+         def _interim(event: Any) -> None:
+-            self._live("user_transcript", {"text": event.transcript, "final": event.is_final})
++            self._live("user_transcript", {"text": WITHHELD if self._case else event.transcript, "final": event.is_final})
+ 
+         @session.on("speech_created")
+         def _speech_created(event: Any) -> None:
+@@ -437,12 +441,14 @@ class CallRuntime:
+             text = item.text_content or ""
+             if not text.strip():
+                 return
++            if self._case:
++                self._live("case_text", {"role": item.role, "text": live_text(item.role, text)})
+             self._record(
+                 "transcript",
+                 {
+                     "id": item.id,
+                     "role": item.role,
+-                    "text": text,
++                    "text": WITHHELD if self._case else text,
+                     "interrupted": bool(item.interrupted),
+                     "offsetSeconds": round(item.created_at - self._started_at, 3),
+                     # Set by the SDK while it runs a speech handle's task; None outside one.
+@@ -464,9 +470,9 @@ class CallRuntime:
+                     {
+                         "name": call.name,
+                         "speechId": speech_id,
+-                        "arguments": _tool_arguments(call.name, call.arguments),
++                        "arguments": WITHHELD if self._case else _tool_arguments(call.name, call.arguments),
+                         "isError": bool(getattr(output, "is_error", False)) if output else False,
+-                        "output": (str(output.output)[:2000] if output else None),
++                        "output": WITHHELD if self._case else (str(output.output)[:2000] if output else None),
+                     },
+                 )
+ 
+diff --git a/services/agent/src/volina_agent/main.py b/services/agent/src/volina_agent/main.py
+index ad53ba7..08481a8 100644
+--- a/services/agent/src/volina_agent/main.py
++++ b/services/agent/src/volina_agent/main.py
+@@ -47,11 +47,16 @@ _check_environment()
+ # the main memory lever; the default (one per CPU) is more than five calls need.
+ NUM_IDLE_PROCESSES = int(os.environ.get("VOLINA_AGENT_IDLE_PROCESSES", "2"))
+ 
++# LOCAL only: a busy development machine (screen recording, Docker) reports ~100% CPU, and both the
++# SDK and the LiveKit server then refuse every job. Never set on a shared host.
++LOCAL_OPTIONS = {"load_fnc": lambda: 0.0} if os.environ.get("VOLINA_AGENT_IGNORE_LOAD") == "1" else {}
++
+ # The health endpoint (port 8081) is for the container healthcheck only; the SDK default
+ # binds all interfaces, which on the host network would expose it beyond the security group.
+ server = AgentServer(
+     setup_fnc=prewarm,
+     num_idle_processes=NUM_IDLE_PROCESSES,
++    **LOCAL_OPTIONS,
+     host=os.environ.get("VOLINA_AGENT_HEALTH_HOST", "127.0.0.1"),
+ )
+ 
+diff --git a/supabase/config.toml b/supabase/config.toml
+index 79f4a35..abfe0a4 100644
+--- a/supabase/config.toml
++++ b/supabase/config.toml
+@@ -2,12 +2,12 @@
+ # https://supabase.com/docs/guides/local-development/cli/config
+ # A string used to distinguish different Supabase projects on the same host. Defaults to the
+ # working directory name when running `supabase init`.
+-project_id = "volina-studio"
++project_id = "fde-studio-bridge"
+ 
+ [api]
+ enabled = true
+ # Port to use for the API URL.
+-port = 55521
++port = 58521
+ # Schemas to expose in your API. Tables, views and stored procedures in this schema will get API
+ # endpoints. `public` and `graphql_public` schemas are included by default.
+ schemas = ["public", "graphql_public"]
+@@ -26,9 +26,9 @@ enabled = false
+ 
+ [db]
+ # Port to use for the local database URL.
+-port = 55522
++port = 58522
+ # Port used by db diff command to initialize the shadow database.
+-shadow_port = 55520
++shadow_port = 58520
+ # Maximum amount of time to wait for health check when starting the local database.
+ health_timeout = "2m"
+ # The database major version to use. This has to be the same as your remote database's. Run `SHOW
+@@ -38,7 +38,7 @@ major_version = 17
+ [db.pooler]
+ enabled = false
+ # Port to use for the local connection pooler.
+-port = 55529
++port = 58529
+ # Specifies when a server connection can be reused by other clients.
+ # Configure one of the supported pooler modes: `transaction`, `session`.
+ pool_mode = "transaction"
+@@ -88,7 +88,7 @@ enabled = false
+ [studio]
+ enabled = false
+ # Port to use for Supabase Studio.
+-port = 55523
++port = 58523
+ # External URL of the API server that frontend connects to.
+ api_url = "http://127.0.0.1"
+ # OpenAI API Key to use for Supabase AI in the Supabase Studio.
+@@ -99,7 +99,7 @@ openai_api_key = "env(OPENAI_API_KEY)"
+ [inbucket]
+ enabled = true
+ # Port to use for the email testing server web interface.
+-port = 55524
++port = 58524
+ # Uncomment to expose additional ports for testing user applications that send emails.
+ # smtp_port = 54325
+ # pop3_port = 54326
+@@ -392,7 +392,7 @@ deno_version = 2
+ 
+ [analytics]
+ enabled = false
+-port = 55527
++port = 58527
+ # Configure one of the supported backends: `postgres`, `bigquery`.
+ backend = "postgres"
+ 
